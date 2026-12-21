@@ -530,12 +530,15 @@ export default function App() {
     document.addEventListener('gesturestart', blockGesture, { passive: false });
     document.addEventListener('gesturechange', blockGesture, { passive: false });
     document.addEventListener('gestureend', blockGesture, { passive: false });
-    document.addEventListener('touchmove', blockMultiTouchPinch, { passive: false });
+    document.addEventListener('touchmove', blockMultiTouchPinch, {
+      passive: false,
+      capture: true,
+    });
     return () => {
       document.removeEventListener('gesturestart', blockGesture);
       document.removeEventListener('gesturechange', blockGesture);
       document.removeEventListener('gestureend', blockGesture);
-      document.removeEventListener('touchmove', blockMultiTouchPinch);
+      document.removeEventListener('touchmove', blockMultiTouchPinch, true);
     };
   }, [anyOverlayOpen, chatOpen]);
 
@@ -554,7 +557,11 @@ export default function App() {
   const topOffsetClass = isInstalled ? 'top-[46px]' : 'top-4';
 
   return (
-    <div className="relative h-screen w-screen overflow-hidden bg-[#0b0d12] text-slate-50 select-none">
+    <div
+      className={`relative h-screen w-screen overflow-hidden bg-[#0b0d12] text-slate-50 select-none ${
+        anyOverlayOpen || chatOpen ? 'touch-manipulation' : 'touch-none'
+      }`}
+    >
       {/* Custom PWA App Title Bar (visible when installed as standalone / WCO app) */}
       <AppTitleBar
         visible={isInstalled}
