@@ -1,0 +1,137 @@
+<!doctype html>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Googlium V2 trailer</title>
+<meta name="claude:search" content="A 45-second animated satirical trailer for Googlium V2, a fictional over-engineered Minecraft hack client. Material 3 motion graphics with isometric voxel scenes, switches, sheets and dialogs, with synthesized sound.">
+<link href="https://fonts.googleapis.com/css2?family=Google+Sans+Flex:opsz,wght@6..144,400..800&family=Roboto+Flex:opsz,wght@8..144,400..900&display=swap" rel="stylesheet">
+<link href="https://fonts.googleapis.com/css2?family=Material+Symbols+Rounded:opsz,wght,FILL,GRAD@24,500,1,0" rel="stylesheet">
+<style>
+:root{box-sizing:border-box;padding-top:env(safe-area-inset-top,0px);padding-bottom:env(safe-area-inset-bottom,0px);--p:#6750a4;--pc:#eaddff;--on:#21005d;--sc:#e8def8;--t:#ffd8e4;--sf:#fef7ff;--c:#f3edf7}
+body{margin:0;background:#141218;color:#e6e0e9;font:500 16px "Google Sans Flex","Roboto Flex",Roboto,system-ui,sans-serif}
+main{max-width:1100px;margin:auto;padding:12px}
+#v{position:relative;aspect-ratio:16/9;overflow:hidden;border-radius:20px;background:#000}
+#st{position:absolute;width:1280px;height:720px;transform-origin:0 0;color:#1d1b20}
+#st *{box-sizing:border-box}
+.a{position:absolute;opacity:0}.f{inset:0}
+h1,h2{margin:0;line-height:1;letter-spacing:-.02em;font-weight:800}
+h1{font-size:110px;font-variation-settings:"opsz" 144}h2{font-size:56px}
+.card{border-radius:28px;background:var(--c);padding:32px;font-size:26px}
+.ms{width:36px;height:36px;flex:none;fill:none;stroke:currentColor;stroke-width:2.2;stroke-linecap:round;stroke-linejoin:round}
+.ic{width:60px;height:60px;border-radius:20px;background:var(--pc);color:var(--on);display:grid;place-items:center;margin-right:18px;flex:none}
+.row span:not(.ic):not(.chip){margin-right:auto}
+.chip{border:1px solid #79747e;border-radius:8px;padding:10px 18px;font-size:22px;background:var(--sf)}
+.btn{display:inline-block;background:var(--p);color:#fff;border-radius:99px;padding:18px 36px;font-size:24px}
+.row{display:flex;justify-content:space-between;align-items:center;padding:18px 24px;background:var(--sf);margin-top:3px;font-size:24px}
+.row:first-child{border-radius:24px 24px 4px 4px}.row:last-child{border-radius:4px 4px 24px 24px}
+.sw{width:78px;height:48px;border-radius:99px;background:var(--p);position:relative;flex:none}
+.sw:after{content:"";position:absolute;right:6px;top:6px;width:36px;height:36px;border-radius:50%;background:#fff}
+.sw:before{content:"";position:absolute;right:18px;top:13px;width:10px;height:18px;border:solid var(--p);border-width:0 3px 3px 0;rotate:45deg;z-index:1}
+.cap{left:50%;bottom:32px;translate:-50% 0;white-space:nowrap;background:#322f35;color:#f5eff7;border-radius:12px;padding:16px 28px;font-size:26px}
+#ctl{display:flex;gap:12px;align-items:center;margin-top:12px}
+#ctl button{border:0;cursor:pointer;background:#d0bcff;color:#381e72;font:600 15px "Roboto Flex",system-ui;border-radius:99px;padding:12px 24px}
+input{flex:1;accent-color:#d0bcff}
+</style>
+<main><div id="v"><div id="st"></div></div>
+<div id="ctl"><button id="play">Play with sound</button><input id="seek" type="range" min="0" max="45" step="0.05" value="0" aria-label="Timeline"><span id="tm">0s</span></div></main>
+<script>
+const anims=[],E='cubic-bezier(.05,.7,.1,1)';
+function add(html,from,to,style='',cls='',enter='translateY(60px) scale(.94)',parent=st){
+ const e=document.createElement('div');e.className='a '+cls;e.style.cssText=style;e.innerHTML=html;parent.append(e);
+ const d=to-from,i=Math.min(.6,d/3)/d;
+ anims.push(e.animate([{opacity:0,transform:enter,easing:E},{opacity:1,transform:'none',offset:i},{opacity:1,transform:'none',offset:1-Math.min(.15/d,i)},{opacity:0,transform:'none'}],{delay:from*1000,duration:d*1000,fill:'both'}));
+ return e}
+const scene=(a,b,bg)=>add('',a,b,'background:'+bg,'f','scale(1.04)');
+const at=(s,x,y,w)=>`left:${x}px;top:${y}px;${w?'width:'+w+'px;':''}${s||''}`;
+function cube(x,y,w,h,c){const q=w/2,P=(p,f)=>`<polygon points="${p}" fill="${c}" style="filter:brightness(${f})"/>`;
+ return P(`${x},${y} ${x+w},${y+q} ${x},${y+w} ${x-w},${y+q}`,1.12)+P(`${x-w},${y+q} ${x},${y+w} ${x},${y+w+h} ${x-w},${y+q+h}`,.82)+P(`${x+w},${y+q} ${x},${y+w} ${x},${y+w+h} ${x+w},${y+q+h}`,.62)}
+function hero(c){return `<svg width="150" height="260" viewBox="-70 -10 140 250">${cube(-16,150,17,60,'#4a4458')+cube(18,150,17,60,'#4a4458')+cube(0,70,38,75,c)+cube(0,5,36,38,'#e0ac85')+cube(0,-2,37,8,'#4b2e1f')}<path d="M-28 45l10 5M-8 55l10 5" stroke="#1d1b20" stroke-width="7"/>${cube(50,45,6,80,'#6fe3dc')}</svg>`}
+function island(){let s='';for(let r=0;r<7;r++)for(let c=0;c<7;c++){const x=640+(c-r)*70,y=250+(c+r)*35;s+=cube(x,y,70,c==6||r==6?70:10,(r==1&&c>4)?'#ff7a1a':'#7cb95a')}return `<svg width="1280" height="720">${s}</svg>`}
+function world(a,b){const w=scene(a,b,'linear-gradient(#b9d8ff,#ffe3c2)');w.innerHTML=island();return w}
+
+/* 0-8 intro */
+scene(0,2.1,'#141218');
+add('<div style="position:relative;width:520px;height:60px"><div style="position:absolute;left:0;top:25px;width:520px;height:10px;border-radius:9px;background:#4a4458"></div><div id="bar" style="position:absolute;left:0;top:0;height:60px;overflow:hidden;background:#141218;width:60px"><svg id="wave" width="640" height="60"><path d="M0 30q10-20 20 0t20 0t20 0t20 0t20 0t20 0t20 0t20 0t20 0t20 0t20 0t20 0t20 0t20 0t20 0t20 0t20 0t20 0t20 0t20 0t20 0t20 0t20 0t20 0t20 0t20 0t20 0t20 0t20 0t20 0t20 0t20 0" fill="none" stroke="#d0bcff" stroke-width="10" stroke-linecap="round"/></svg></div></div><div style="font-size:30px;color:#e6e0e9;margin-top:20px">Gradle sync: 3%, 47 minutes left</div>',0,2,at('',380,290,520),'','scaleX(.2)');
+anims.push(bar.animate([{width:'40px'},{width:'300px',offset:.4},{width:'330px',offset:.7},{width:'460px'}],{duration:2000,fill:'both'}));
+anims.push(wave.animate([{transform:'translateX(0)'},{transform:'translateX(-40px)'}],{duration:500,iterations:4,fill:'both'}));
+scene(2,4.6,'var(--pc)');
+add('<h2>Other clients have modules.</h2>',2.1,4.6,at('color:var(--on)',100,230));
+add('<h1>We have 4,000<br>recomposables.</h1>',3,4.6,at('color:var(--p)',100,330));
+world(4.5,8.1);
+add(hero('#4a8fe7'),4.8,8,at('',420,250),'','translateX(-300px)');
+add('',6.3,8,'background:#8b6f80;mix-blend-mode:color','f','scale(0)');
+add('Cinematic shaders',4.8,6.3,'','cap');
+add('Wallpaper changed. The lava is now mauve.',6.3,8,'','cap');
+
+/* 8-16 reveal */
+scene(8,12.1,'#21005d');
+[['#d0bcff','50%',260,120],['#ffd8e4','32px',820,100],['#b9f0b0','50% 50% 8px 50%',300,420],['#ffdf99','99px 24px',800,410]].forEach(([c,r,x,y],i)=>{
+ const e=add('',8+i*.2,12,at(`height:200px;border-radius:${r};background:${c}`,x,y,200),'',`translate(${640-x-100}px,${360-y-100}px) rotate(-200deg) scale(0)`);
+ anims.push(e.animate([{rotate:'0deg',borderRadius:r},{rotate:'270deg',borderRadius:'50%'},{rotate:'360deg',borderRadius:r}],{delay:8000,duration:4000,fill:'both'}))});
+add('This year, we reimagined cheating.',9,12,'','cap');
+scene(12,16.1,'var(--sf)');
+add('<h1 style="font-size:150px;color:var(--p);text-align:center">Googlium V2</h1>',12.1,16,at('',0,220,1280),'','scale(.4)');
+add('<div style="display:flex;gap:16px;justify-content:center"><span class="chip" style="background:var(--sc)">Material You</span><span class="chip" style="background:var(--t)">Jetpack Compose</span></div>',12.8,16,at('',0,420,1280));
+add('Hello World build size: 2.1 GB',13.5,16,'','cap');
+
+/* 16-28 features */
+const I={menu:'M4 7h16M4 12h16M4 17h16',edit:'M5 19l1-4L16 5l3 3L9 18z',swords:'M4 4l11 11M20 4L9 15M6 14l4 4M18 14l-4 4M5 19l2-2M19 19l-2-2',deployed_code:'M12 3l8 4.5v9L12 21l-8-4.5v-9zM4 7.500l8 4.500 8-4.500M12 12v9',visibility:'M2 12q10-13 20 0q-10 13-20 0M9 12a3 3 0 106 0a3 3 0 10-6 0',settings:'M4 7h10M18 7h2M4 17h2M10 17h10M14 5v4h4V5zM6 15v4h4v-4z',arrow_back:'M20 12H5M11 6l-6 6 6 6',search:'M4 11a7 7 0 1014 0a7 7 0 10-14 0M16 16l5 5',more_vert:'M12 5v.1M12 12v.1M12 19v.1',open_with:'M12 3v18M3 12h18M9 6l3-3 3 3M9 18l3 3 3-3M6 9l-3 3 3 3M18 9l3 3-3 3',tune:'M4 6h9M17 6h3M4 12h3M11 12h9M4 18h11M19 18h1M15 4v4M9 10v4M17 16v4',bolt:'M13 2L5 14h6l-1 8 9-13h-6z'};
+const ms=n=>`<svg class="ms" viewBox="0 0 24 24"><path d="${I[n]}"/></svg>`;
+const row=(n,s='<div class="sw"></div>',i='bolt')=>`<div class="row"><span class="ic">${ms(i)}</span><span>${n}</span>${s}</div>`;
+function shell(a,b){
+ add('<div style="display:flex;flex-direction:column;align-items:center;gap:34px;padding-top:24px">'+ms('menu')+'<div class="ic" style="margin:0;background:var(--p);color:#fff">'+ms('edit')+'</div><div style="background:var(--sc);border-radius:99px;padding:6px 18px">'+ms('swords')+'</div>'+ms('deployed_code')+ms('visibility')+ms('settings')+'</div>',a,b,'left:0;top:0;width:112px;height:720px;background:var(--sf)','','none');
+ add('<div style="display:flex;align-items:center;gap:20px;font-size:32px">'+ms('arrow_back')+'<span style="margin-right:auto">Googlium modules</span>'+ms('search')+ms('more_vert')+'</div>',a,b,at('',150,36,1090),'','none')}
+[['KillAura<br>Composable','Forgot to use remember. Forgets the enemy 60 times a second.','--pc',row('Attack everything')+row('Remember who')  +row('Recompose','<b>60/s</b>')],
+['LazyColumn<br>Scaffold','Look up and your bridge gets garbage-collected.','--t',row('Place blocks')+row('Only visible ones')+row('Blocks left','<b>0</b>')],
+['Adaptive Reach<br>and Velocity','Foldables hit other biomes. Knockback doubled.','--sc',row('Reach','<b>412 blocks</b>')+row('Velocity coroutine','<span class="chip">Cancelled</span>')+row('Knockback','<b>200%</b>')],
+['Expressive<br>ClickGUI','4,000 modules. Three fit on screen.','--c',row('Module 1')+row('Module 2')+row('Module 3 of 4,000')]].forEach(([h,d,c,r],i)=>{
+ const a=16+i*3,b=a+3.05;scene(a,b,'var(--sf)');shell(a,b);
+ add('',a,b,`left:128px;top:104px;width:1128px;height:592px;border-radius:40px;background:var(${c})`,'','scale(.92)');
+ add(ms(['swords','deployed_code','open_with','tune'][i]),a+.2,b,at('width:96px;height:96px;border-radius:32px 48px;background:var(--p);color:#fff;display:grid;place-items:center',170,150),'','rotate(-120deg) scale(0)');
+ add(`<h2 style="font-size:68px">${h}</h2><p style="font-size:30px;line-height:1.4">${d}</p>`,a+.1,b,at('',170,280,450),'','translateX(-80px)');
+ add(r,a+.3,b,at('',660,230,550),'','translateX(200px) scale(.8)')});
+
+/* 28-38 montage */
+world(28,33.1);
+add(hero('#4a8fe7'),28.2,33,at('',450,230),'','translate(-350px,-80px)');
+add(hero('#d9534f'),28.6,33,at('',680,250),'','translate(400px,80px)');
+add('<span class="chip">Undetectable</span>',28.5,30,at('',560,70));
+add('<div style="width:64px;height:6px;border-radius:9px;background:#79747e;margin:-10px auto 30px"></div><h2 style="font-size:40px">Allow Googlium to send notifications?</h2><p><span class="btn">Allow</span> <span class="btn" style="background:var(--sc);color:var(--on)">Allow harder</span></p>',30,32,at('border-radius:28px 28px 0 0;text-align:center;height:370px',240,350,800),'card','translateY(370px)');
+add('KillAura enabled (covering your health bar)',32,33,'','cap');
+add(['swords','deployed_code','open_with','visibility','settings'].map((n,i)=>`<span class="ic" style="margin:0;border-radius:99px;${i?'':'background:var(--p);color:#fff'}">${ms(n)}</span>`).join(''),28.4,30,at('display:flex;gap:12px;padding:12px;border-radius:99px;background:var(--sf)',450,600));
+scene(33,36.1,'#49454f');
+add('<h2 style="font-size:40px">Googlium keeps stopping</h2><p>java.lang.OutOfMemoryError:<br>failed to allocate ripple effect</p><p style="text-align:right"><span class="btn">Cry</span></p>',33.1,36,at('',340,170,600),'card','scale(.7)');
+add('Watchdog banned you: we could hear your fans',34.3,36,'','cap');
+scene(36,38.1,'var(--p)');
+add('<h1 style="color:#fff;text-align:center">You are banned</h1><p style="color:var(--pc);text-align:center;font-size:32px">Re-themed to match your wallpaper</p>',36,38,at('',0,260,1280),'','scale(2.5)');
+
+/* 38-45 outro */
+scene(38,45.2,'var(--sf)');
+add('<div style="width:180px;height:180px;border-radius:48px;background:var(--pc);color:var(--on);font-size:90px;line-height:180px;text-align:center"><svg viewBox="0 0 24 24" width="110" height="110" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" style="margin-top:35px;vertical-align:top"><path d="M4 4l11 11M20 4L9 15M6 14l4 4M18 14l-4 4M5 19l2-2M19 19l-2-2"/></svg></div>',38.2,45.2,at('',550,70),'','rotate(-180deg) scale(0)');
+add('<h1 style="text-align:center">Googlium V2</h1>',39,45.2,at('',0,290,1280));
+add('<div style="text-align:center;font-size:40px;color:var(--p)">Cheat beautifully. Get banned seamlessly.</div>',39.8,45.2,at('',0,430,1280));
+add('Requires 64 GB RAM and a signed letter from your Gradle wrapper',40.6,43,'','cap');
+add('(whispering) Gradle sync failed.',43.2,45.2,'','cap');
+
+const cookie=`polygon(${Array.from({length:120},(_,i)=>{const t=i/120*6.283,r=46+4*Math.cos(12*t);return `${50+r*Math.cos(t)}% ${50+r*Math.sin(t)}%`}).join()})`;
+anims.length&&st.querySelectorAll('[style*="height: 200px"],[style*="height:200px"]').forEach((e,i)=>{if(i%2==0)e.style.clipPath=cookie});
+document.fonts&&document.fonts.ready.then(()=>show());
+new ResizeObserver(()=>st.style.transform=`scale(${v.clientWidth/1280})`).observe(v);
+let ac,now=0,on=false,last,step=0;
+function tone(f,d,type,vol,end=f){if(!ac)return;const o=ac.createOscillator(),g=ac.createGain(),n=ac.currentTime;o.type=type;o.frequency.setValueAtTime(f,n);o.frequency.exponentialRampToValueAtTime(end,n+d);g.gain.setValueAtTime(vol,n);g.gain.exponentialRampToValueAtTime(.001,n+d);o.connect(g).connect(ac.destination);o.start();o.stop(n+d)}
+function sound(n){
+ if(n==0||n==32||n==64||n==144)tone(120,1.4,'sine',.7,30);
+ if(n<32||n>=172)return;
+ if(n>=132&&n<144){if(n==132)tone(880,.5,'triangle',.3,440);return}
+ if(n%2==0)tone(130,.22,'sine',.4,40);
+ if(n%4==3)tone(720,.08,'square',.05);
+ if(n%8==0)tone([55,55,65,49][(n/8|0)%4],.8,'sawtooth',.09)}
+function show(){anims.forEach(a=>{a.pause();a.currentTime=now*1000});seek.value=now;tm.textContent=Math.floor(now)+'s'}
+function loop(ms){if(!on)return;now=Math.min(45,now+Math.min(.1,Math.max(0,ms-last)/1000));last=ms;
+ while(step<=now*4){sound(step);step++}
+ show();if(now>=45){on=false;play.textContent='Replay'}else requestAnimationFrame(loop)}
+play.onclick=()=>{if(on){on=false;play.textContent='Play';return}
+ try{ac=ac||new AudioContext();ac.resume()}catch(e){}
+ if(now>=45)now=0;step=Math.ceil(now*4);on=true;play.textContent='Pause';last=performance.now();requestAnimationFrame(loop)};
+seek.oninput=()=>{now=+seek.value;step=Math.ceil(now*4);show()};
+now=14;show();now=0;
+</script>

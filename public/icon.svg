@@ -1,0 +1,10 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512">
+  <rect width="512" height="512" rx="96" fill="#0b0d12"/>
+  <rect x="28" y="28" width="456" height="456" rx="76" fill="#121722" stroke="#1e293b" stroke-width="6"/>
+  <!-- Isometric voxel block -->
+  <polygon points="256,118 378,186 256,254 134,186" fill="#34d399"/>
+  <polygon points="134,186 256,254 256,392 134,324" fill="#059669"/>
+  <polygon points="378,186 256,254 256,392 378,324" fill="#047857"/>
+  <!-- Lunar crescent highlight -->
+  <path d="M294 150a52 52 0 1 0 36 86 40 40 0 1 1-36-86z" fill="#e0f2fe" opacity="0.92"/>
+</svg>

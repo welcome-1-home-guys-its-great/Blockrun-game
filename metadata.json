@@ -1,0 +1,6 @@
+{
+  "name": "Blockrun",
+  "description": "Infinite procedural 3D voxel obby and parkour course with seeded random generation, biomes, moving blocks, slime bounces, and checkpoints.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}
