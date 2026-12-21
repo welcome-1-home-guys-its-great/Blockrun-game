@@ -8,9 +8,11 @@ import {
   ChevronDown,
   ChevronUp,
   Home,
+  MessageSquare,
   Moon,
   Play,
   RotateCcw,
+  Send,
   Shuffle,
   Star,
   Terminal,
@@ -74,6 +76,12 @@ export default function App() {
   const [webglError, setWebglError] = useState<string | null>(null);
   const [isTouchDevice, setIsTouchDevice] = useState(false);
   const [hubLabels, setHubLabels] = useState<HubLabelAnchor[]>([]);
+  const [chatOpen, setChatOpen] = useState(false);
+  const [chatInput, setChatInput] = useState('');
+  const [showRecentChat, setShowRecentChat] = useState(false);
+  const chatInputRef = useRef<HTMLInputElement | null>(null);
+  const chatListRef = useRef<HTMLDivElement | null>(null);
+  const lastChatIdRef = useRef<string | null>(null);
 
   const [video, setVideo] = useState<VideoSettings>(() =>
     loadJson(STORAGE_VIDEO_KEY, DEFAULT_VIDEO_SETTINGS)
@@ -139,15 +147,22 @@ export default function App() {
       peers: [],
       error: null,
     },
+    chatMessages: [],
     toast: null,
   });
 
   useEffect(() => {
     const mq = window.matchMedia('(pointer: coarse)');
-    setIsTouchDevice(mq.matches);
-    const onChange = (e: MediaQueryListEvent) => setIsTouchDevice(e.matches);
+    const hasTouch = 'ontouchstart' in window || navigator.maxTouchPoints > 0;
+    setIsTouchDevice(mq.matches || hasTouch);
+    const onChange = (e: MediaQueryListEvent) => setIsTouchDevice(e.matches || hasTouch);
+    const onFirstTouch = () => setIsTouchDevice(true);
     mq.addEventListener?.('change', onChange);
-    return () => mq.removeEventListener?.('change', onChange);
+    window.addEventListener('touchstart', onFirstTouch, { once: true, passive: true });
+    return () => {
+      mq.removeEventListener?.('change', onChange);
+      window.removeEventListener('touchstart', onFirstTouch);
+    };
   }, []);
 
   useEffect(() => {
@@ -185,21 +200,68 @@ export default function App() {
     );
   }, [menuOpen, googliumOpen, showSeedModal, hud.minigameOutcome]);
 
-  // Global hotkeys: RightShift (Lunar menu), G (Googlium V2 cheats GUI), H (controls bar), Esc (close)
+  // Sync chat open state to engine & auto-focus chat input
+  useEffect(() => {
+    engineRef.current?.setChatOpen(chatOpen);
+    if (chatOpen) {
+      requestAnimationFrame(() => {
+        chatInputRef.current?.focus();
+        if (chatListRef.current) {
+          chatListRef.current.scrollTop = chatListRef.current.scrollHeight;
+        }
+      });
+    }
+  }, [chatOpen]);
+
+  // Auto-show recent incoming chat messages briefly, and scroll open chat to bottom
+  useEffect(() => {
+    const msgs = hud.chatMessages;
+    if (msgs.length === 0) {
+      lastChatIdRef.current = null;
+      setShowRecentChat(false);
+      return;
+    }
+    const latestId = msgs[msgs.length - 1].id;
+    if (latestId !== lastChatIdRef.current) {
+      lastChatIdRef.current = latestId;
+      setShowRecentChat(true);
+    }
+    if (chatOpen && chatListRef.current) {
+      chatListRef.current.scrollTop = chatListRef.current.scrollHeight;
+    }
+  }, [hud.chatMessages, chatOpen]);
+
+  useEffect(() => {
+    if (!showRecentChat) return;
+    const timer = window.setTimeout(() => setShowRecentChat(false), 9000);
+    return () => window.clearTimeout(timer);
+  }, [showRecentChat, hud.chatMessages]);
+
+  // Global hotkeys: RightShift (Lunar menu), G (Googlium V2 cheats GUI), T (Multiplayer Chat), H (controls bar), Esc (close)
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
+      if (e.code === 'Escape' && chatOpen) {
+        e.preventDefault();
+        setChatOpen(false);
+        return;
+      }
       const tag = (e.target as HTMLElement | null)?.tagName;
       if (tag === 'INPUT' || tag === 'TEXTAREA') return;
-      if (e.code === 'KeyH') {
+      if (e.code === 'KeyT' && !menuOpen && !googliumOpen && !showSeedModal && !hud.computerFocused && !hud.minigameOutcome) {
+        e.preventDefault();
+        setChatOpen(true);
+      } else if (e.code === 'KeyH') {
         setShowControls((prev) => !prev);
       } else if (e.code === 'KeyG') {
         e.preventDefault();
+        setChatOpen(false);
         setShowSeedModal(false);
         engineRef.current?.exitComputer();
         setMenuOpen(false);
         setGoogliumOpen((prev) => !prev);
       } else if (e.code === 'ShiftRight') {
         e.preventDefault();
+        setChatOpen(false);
         setShowSeedModal(false);
         engineRef.current?.exitComputer();
         setGoogliumOpen(false);
@@ -220,7 +282,7 @@ export default function App() {
     };
     window.addEventListener('keydown', onKey);
     return () => window.removeEventListener('keydown', onKey);
-  }, [menuOpen, googliumOpen, showSeedModal, hud.computerFocused, hud.shiftLockActive, hud.mode]);
+  }, [menuOpen, googliumOpen, showSeedModal, chatOpen, hud.computerFocused, hud.shiftLockActive, hud.mode, hud.minigameOutcome]);
 
   const handleUpdateVideo = useCallback((patch: Partial<VideoSettings>) => {
     setVideo((prev) => {
@@ -357,12 +419,125 @@ export default function App() {
     engineRef.current?.enterHub();
   }, []);
 
-  const setTouchDir = (x: number, z: number) => () => {
-    engineRef.current?.setTouchMove(x, z);
+  const movePointerIdRef = useRef<number | null>(null);
+  const sprintPointerIdRef = useRef<number | null>(null);
+  const jumpPointerIdRef = useRef<number | null>(null);
+
+  const handleMoveDown =
+    (x: number, z: number) => (e: React.PointerEvent<HTMLButtonElement>) => {
+      e.preventDefault();
+      e.stopPropagation();
+      movePointerIdRef.current = e.pointerId;
+      try {
+        e.currentTarget.setPointerCapture(e.pointerId);
+      } catch {
+        // ignore if unsupported
+      }
+      engineRef.current?.setTouchMove(x, z);
+    };
+
+  const handleMoveUp = (e: React.PointerEvent<HTMLButtonElement>) => {
+    e.preventDefault();
+    e.stopPropagation();
+    if (movePointerIdRef.current === null || movePointerIdRef.current === e.pointerId) {
+      movePointerIdRef.current = null;
+      engineRef.current?.setTouchMove(0, 0);
+    }
+  };
+
+  const handleSprintDown = (e: React.PointerEvent<HTMLButtonElement>) => {
+    e.preventDefault();
+    e.stopPropagation();
+    sprintPointerIdRef.current = e.pointerId;
+    try {
+      e.currentTarget.setPointerCapture(e.pointerId);
+    } catch {
+      // ignore
+    }
+    engineRef.current?.setTouchSprint(true);
+  };
+
+  const handleSprintUp = (e: React.PointerEvent<HTMLButtonElement>) => {
+    e.preventDefault();
+    e.stopPropagation();
+    if (sprintPointerIdRef.current === null || sprintPointerIdRef.current === e.pointerId) {
+      sprintPointerIdRef.current = null;
+      engineRef.current?.setTouchSprint(false);
+    }
+  };
+
+  const handleJumpDown = (e: React.PointerEvent<HTMLButtonElement>) => {
+    e.preventDefault();
+    e.stopPropagation();
+    jumpPointerIdRef.current = e.pointerId;
+    try {
+      e.currentTarget.setPointerCapture(e.pointerId);
+    } catch {
+      // ignore
+    }
+    engineRef.current?.setTouchJump(true);
+  };
+
+  const handleJumpUp = (e: React.PointerEvent<HTMLButtonElement>) => {
+    e.preventDefault();
+    e.stopPropagation();
+    if (jumpPointerIdRef.current === null || jumpPointerIdRef.current === e.pointerId) {
+      jumpPointerIdRef.current = null;
+      engineRef.current?.setTouchJump(false);
+    }
   };
 
   const anyOverlayOpen =
     menuOpen || googliumOpen || showSeedModal || hud.computerFocused || Boolean(hud.minigameOutcome);
+
+  const isOnlineMp = hud.multiplayer.mode === 'code' || hud.multiplayer.mode === 'public';
+
+  useEffect(() => {
+    if (anyOverlayOpen) {
+      setChatOpen(false);
+    }
+  }, [anyOverlayOpen]);
+
+  const handleSendChat = useCallback(
+    (e: React.FormEvent) => {
+      e.preventDefault();
+      if (!isOnlineMp) return;
+      const trimmed = chatInput.trim();
+      if (!trimmed) {
+        setChatOpen(false);
+        return;
+      }
+      const sent = engineRef.current?.sendChatMessage(trimmed);
+      if (sent) {
+        setChatInput('');
+        setChatOpen(false);
+      }
+    },
+    [chatInput, isOnlineMp]
+  );
+
+  // Block native browser multi-finger pinch-zoom & Safari gesture zoom during active mobile play
+  useEffect(() => {
+    if (anyOverlayOpen || chatOpen) return;
+    const blockGesture = (e: Event) => {
+      e.preventDefault();
+    };
+    const blockMultiTouchPinch = (e: TouchEvent) => {
+      if (e.touches.length >= 2 && e.cancelable) {
+        e.preventDefault();
+      }
+    };
+    document.addEventListener('gesturestart', blockGesture, { passive: false });
+    document.addEventListener('gesturechange', blockGesture, { passive: false });
+    document.addEventListener('gestureend', blockGesture, { passive: false });
+    document.addEventListener('touchmove', blockMultiTouchPinch, { passive: false });
+    return () => {
+      document.removeEventListener('gesturestart', blockGesture);
+      document.removeEventListener('gesturechange', blockGesture);
+      document.removeEventListener('gestureend', blockGesture);
+      document.removeEventListener('touchmove', blockMultiTouchPinch);
+    };
+  }, [anyOverlayOpen, chatOpen]);
 
   // Persistent hidden YouTube audio bridge so music never stops when closing the Lunar menu
   const bgTrack = musicTracks[musicIndex] ?? null;
@@ -395,7 +570,7 @@ export default function App() {
       />
 
       {/* Dedicated WebGL canvas container (isolated from React HUD re-renders) */}
-      <div ref={canvasMountRef} className="absolute inset-0 h-full w-full" />
+      <div ref={canvasMountRef} className="absolute inset-0 h-full w-full touch-none" />
 
       {/* Background YouTube audio iframe (keeps playing seamlessly while the menu is closed) */}
       {bgEmbedUrl && (
@@ -582,22 +757,44 @@ export default function App() {
         )}
       </div>
 
-      {/* Single Minimal Lunar Client Menu Trigger (Audio / Camera / ShiftLock buttons removed from HUD!) */}
-      <button
-        type="button"
-        onClick={() => {
-          setMenuTab('quick');
-          setMenuOpen(true);
-        }}
-        title="Open Lunar Client Menu (Right Shift)"
-        className={`absolute right-4 z-20 flex h-9 items-center gap-2 border border-white/14 bg-[#0b0d12]/82 px-3 text-[11px] font-bold uppercase tracking-wider text-slate-200 transition-colors hover:border-sky-400/50 hover:text-white cursor-pointer ${topOffsetClass}`}
-      >
-        <Moon className="h-3.5 w-3.5 text-sky-300 fill-sky-300/20" />
-        <span className="hidden sm:inline">Menu</span>
-        <span className="font-mono-num text-[9px] text-slate-400 border border-white/10 px-1 py-0.5">
-          RShift
-        </span>
-      </button>
+      {/* Top-Right Chat + Lunar Client Menu Triggers */}
+      <div className={`absolute right-4 z-20 flex items-center gap-2 ${topOffsetClass}`}>
+        <button
+          type="button"
+          onClick={() => setChatOpen((prev) => !prev)}
+          title="Multiplayer Chat (T)"
+          className={`flex h-9 items-center gap-1.5 border bg-[#0b0d12]/82 px-2.5 text-[11px] font-bold uppercase tracking-wider transition-colors cursor-pointer ${
+            chatOpen
+              ? 'border-sky-400/70 text-white'
+              : 'border-white/14 text-slate-200 hover:border-sky-400/50 hover:text-white'
+          }`}
+        >
+          <MessageSquare className="h-3.5 w-3.5 text-sky-300" />
+          <span className="hidden sm:inline">Chat</span>
+          {!isTouchDevice && (
+            <span className="font-mono-num text-[9px] text-slate-400 border border-white/10 px-1 py-0.5">
+              T
+            </span>
+          )}
+        </button>
+
+        <button
+          type="button"
+          onClick={() => {
+            setChatOpen(false);
+            setMenuTab('quick');
+            setMenuOpen(true);
+          }}
+          title="Open Lunar Client Menu (Right Shift)"
+          className="flex h-9 items-center gap-2 border border-white/14 bg-[#0b0d12]/82 px-3 text-[11px] font-bold uppercase tracking-wider text-slate-200 transition-colors hover:border-sky-400/50 hover:text-white cursor-pointer"
+        >
+          <Moon className="h-3.5 w-3.5 text-sky-300 fill-sky-300/20" />
+          <span className="hidden sm:inline">Menu</span>
+          <span className="font-mono-num text-[9px] text-slate-400 border border-white/10 px-1 py-0.5">
+            RShift
+          </span>
+        </button>
+      </div>
 
       {/* Minigame Live Alert (Valves / Keycard / Beds / Danger) */}
       {hud.minigameAlert && !anyOverlayOpen && (
@@ -690,76 +887,241 @@ export default function App() {
               <span aria-hidden="true" className="text-white/25">·</span>
               <span>V Camera</span>
               <span aria-hidden="true" className="text-white/25">·</span>
+              <span>T Chat</span>
+              <span aria-hidden="true" className="text-white/25">·</span>
               <span className="text-sky-300 font-semibold">RShift Menu</span>
             </div>
           )}
         </div>
       )}
 
+      {/* Multiplayer Live Chat (Press T or tap Chat) */}
+      {!anyOverlayOpen && (chatOpen || (showRecentChat && hud.chatMessages.length > 0)) && (
+        <div
+          className={`absolute z-30 flex flex-col ${
+            isTouchDevice
+              ? chatOpen
+                ? 'top-16 left-4 right-4 max-w-md'
+                : 'pointer-events-none top-24 left-4 w-72 max-w-[calc(100vw-2rem)]'
+              : chatOpen
+                ? 'bottom-5 left-4 w-96 max-w-[calc(100vw-2rem)]'
+                : 'pointer-events-none bottom-5 left-4 w-88 max-w-[calc(100vw-2rem)]'
+          }`}
+        >
+          {chatOpen ? (
+            <div className="border border-white/16 bg-[#0b0d12]/90 backdrop-blur-sm text-xs text-slate-100 shadow-lg">
+              <div className="flex items-center justify-between border-b border-white/10 px-3 py-1.5">
+                <div className="flex items-center gap-2 font-mono-num text-[11px] font-semibold">
+                  <span className="text-white">Room Chat</span>
+                  <span aria-hidden="true" className="text-white/25">·</span>
+                  {isOnlineMp ? (
+                    <span className="text-emerald-300">
+                      {hud.multiplayer.room} · {hud.multiplayer.count} online
+                    </span>
+                  ) : hud.multiplayer.mode === 'bots' ? (
+                    <span className="text-amber-300">Bot Lobby (Offline)</span>
+                  ) : (
+                    <span className="text-slate-400">Offline</span>
+                  )}
+                </div>
+                <button
+                  type="button"
+                  onClick={() => setChatOpen(false)}
+                  aria-label="Close chat"
+                  className="flex h-6 w-6 items-center justify-center text-slate-400 hover:text-white cursor-pointer"
+                >
+                  <X className="h-3.5 w-3.5" />
+                </button>
+              </div>
+
+              <div
+                ref={chatListRef}
+                className="flex max-h-44 min-h-16 flex-col gap-1 overflow-y-auto px-3 py-2"
+              >
+                {!isOnlineMp && (
+                  <div className="flex flex-wrap items-center justify-between gap-2 border border-white/10 bg-white/5 px-2.5 py-2 text-[11px] text-slate-300">
+                    <span>Join a Public Match or Room Code to chat with players.</span>
+                    <div className="flex items-center gap-1.5">
+                      <button
+                        type="button"
+                        onClick={() =>
+                          engineRef.current?.joinPublicMatch(hud.multiplayer.selfName || 'Runner')
+                        }
+                        className="border border-sky-400/50 bg-sky-500/20 px-2 py-0.5 text-[10px] font-bold uppercase text-sky-200 hover:bg-sky-500/35 cursor-pointer"
+                      >
+                        Join Public
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setChatOpen(false);
+                          setMenuTab('multi');
+                          setMenuOpen(true);
+                        }}
+                        className="border border-white/15 bg-white/5 px-2 py-0.5 text-[10px] font-bold uppercase text-slate-200 hover:bg-white/15 cursor-pointer"
+                      >
+                        Rooms
+                      </button>
+                    </div>
+                  </div>
+                )}
+
+                {isOnlineMp && hud.chatMessages.length === 0 && (
+                  <div className="py-2 text-[11px] text-slate-400">
+                    No messages yet. Press Enter to send a message.
+                  </div>
+                )}
+
+                {hud.chatMessages.map((msg) => (
+                  <div key={msg.id} className="break-words text-xs leading-snug">
+                    {msg.system ? (
+                      <span className="italic text-slate-400">{msg.text}</span>
+                    ) : (
+                      <>
+                        <span className="font-bold" style={{ color: msg.color || '#38bdf8' }}>
+                          {msg.senderName}
+                        </span>
+                        <span className="text-slate-400">: </span>
+                        <span className="text-slate-100">{msg.text}</span>
+                      </>
+                    )}
+                  </div>
+                ))}
+              </div>
+
+              <form
+                onSubmit={handleSendChat}
+                className="flex items-center gap-1.5 border-t border-white/10 p-2"
+              >
+                <input
+                  ref={chatInputRef}
+                  type="text"
+                  value={chatInput}
+                  maxLength={180}
+                  disabled={!isOnlineMp}
+                  onChange={(e) => setChatInput(e.target.value)}
+                  onKeyDown={(e) => {
+                    if (e.key === 'Escape') {
+                      e.preventDefault();
+                      setChatOpen(false);
+                    }
+                    e.stopPropagation();
+                  }}
+                  placeholder={
+                    isOnlineMp
+                      ? 'Message room... (Enter to send, Esc to close)'
+                      : 'Connect to a multiplayer room to chat'
+                  }
+                  className="min-w-0 flex-1 border border-white/12 bg-[#07090d] px-2.5 py-1.5 text-xs text-white placeholder:text-slate-500 focus:border-sky-400 focus:outline-none disabled:opacity-50"
+                />
+                <button
+                  type="submit"
+                  disabled={!isOnlineMp || !chatInput.trim()}
+                  aria-label="Send chat message"
+                  className="flex h-8 items-center gap-1 border border-sky-400/50 bg-sky-500/85 px-2.5 text-[11px] font-bold uppercase text-slate-950 transition-colors hover:bg-sky-400 disabled:opacity-40 cursor-pointer shrink-0"
+                >
+                  <Send className="h-3.5 w-3.5" />
+                  <span>Send</span>
+                </button>
+              </form>
+            </div>
+          ) : (
+            <div className="flex flex-col gap-1 border border-white/10 bg-[#0b0d12]/72 px-2.5 py-2 backdrop-blur-sm">
+              {hud.chatMessages.slice(-5).map((msg) => (
+                <div key={msg.id} className="break-words text-xs leading-snug">
+                  {msg.system ? (
+                    <span className="italic text-slate-400">{msg.text}</span>
+                  ) : (
+                    <>
+                      <span className="font-bold" style={{ color: msg.color || '#38bdf8' }}>
+                        {msg.senderName}
+                      </span>
+                      <span className="text-slate-400">: </span>
+                      <span className="text-slate-100">{msg.text}</span>
+                    </>
+                  )}
+                </div>
+              ))}
+            </div>
+          )}
+        </div>
+      )}
+
       {/* Touch Controls (Mobile / Tablet) */}
-      {isTouchDevice && !anyOverlayOpen && (
+      {isTouchDevice && !anyOverlayOpen && !chatOpen && (
         <>
-          <div className="absolute bottom-6 left-5 z-20 grid grid-cols-3 gap-1.5">
+          <div
+            onContextMenu={(e) => e.preventDefault()}
+            className="absolute bottom-6 left-5 z-20 grid grid-cols-3 gap-1.5 touch-none select-none"
+          >
             <div />
             <button
               type="button"
-              onPointerDown={setTouchDir(0, 1)}
-              onPointerUp={setTouchDir(0, 0)}
-              onPointerLeave={setTouchDir(0, 0)}
+              onPointerDown={handleMoveDown(0, 1)}
+              onPointerUp={handleMoveUp}
+              onPointerCancel={handleMoveUp}
+              onLostPointerCapture={handleMoveUp}
               aria-label="Move forward"
-              className="flex h-12 w-12 items-center justify-center border border-white/20 bg-[#0b0d12]/82 text-sm font-bold text-white active:bg-sky-500"
+              className="flex h-12 w-12 items-center justify-center border border-white/20 bg-[#0b0d12]/82 text-sm font-bold text-white touch-none active:bg-sky-500"
             >
               W
             </button>
             <div />
             <button
               type="button"
-              onPointerDown={setTouchDir(-1, 0)}
-              onPointerUp={setTouchDir(0, 0)}
-              onPointerLeave={setTouchDir(0, 0)}
+              onPointerDown={handleMoveDown(-1, 0)}
+              onPointerUp={handleMoveUp}
+              onPointerCancel={handleMoveUp}
+              onLostPointerCapture={handleMoveUp}
               aria-label="Move left"
-              className="flex h-12 w-12 items-center justify-center border border-white/20 bg-[#0b0d12]/82 text-sm font-bold text-white active:bg-sky-500"
+              className="flex h-12 w-12 items-center justify-center border border-white/20 bg-[#0b0d12]/82 text-sm font-bold text-white touch-none active:bg-sky-500"
             >
               A
             </button>
             <button
               type="button"
-              onPointerDown={setTouchDir(0, -1)}
-              onPointerUp={setTouchDir(0, 0)}
-              onPointerLeave={setTouchDir(0, 0)}
+              onPointerDown={handleMoveDown(0, -1)}
+              onPointerUp={handleMoveUp}
+              onPointerCancel={handleMoveUp}
+              onLostPointerCapture={handleMoveUp}
               aria-label="Move backward"
-              className="flex h-12 w-12 items-center justify-center border border-white/20 bg-[#0b0d12]/82 text-sm font-bold text-white active:bg-sky-500"
+              className="flex h-12 w-12 items-center justify-center border border-white/20 bg-[#0b0d12]/82 text-sm font-bold text-white touch-none active:bg-sky-500"
             >
               S
             </button>
             <button
               type="button"
-              onPointerDown={setTouchDir(1, 0)}
-              onPointerUp={setTouchDir(0, 0)}
-              onPointerLeave={setTouchDir(0, 0)}
+              onPointerDown={handleMoveDown(1, 0)}
+              onPointerUp={handleMoveUp}
+              onPointerCancel={handleMoveUp}
+              onLostPointerCapture={handleMoveUp}
               aria-label="Move right"
-              className="flex h-12 w-12 items-center justify-center border border-white/20 bg-[#0b0d12]/82 text-sm font-bold text-white active:bg-sky-500"
+              className="flex h-12 w-12 items-center justify-center border border-white/20 bg-[#0b0d12]/82 text-sm font-bold text-white touch-none active:bg-sky-500"
             >
               D
             </button>
           </div>
-          <div className="absolute right-5 bottom-6 z-20 flex items-end gap-2.5">
+          <div
+            onContextMenu={(e) => e.preventDefault()}
+            className="absolute right-5 bottom-6 z-20 flex items-end gap-2.5 touch-none select-none"
+          >
             <button
               type="button"
-              onPointerDown={() => engineRef.current?.setTouchSprint(true)}
-              onPointerUp={() => engineRef.current?.setTouchSprint(false)}
-              onPointerLeave={() => engineRef.current?.setTouchSprint(false)}
-              className="h-12 border border-white/20 bg-[#0b0d12]/82 px-4 text-xs font-semibold text-white active:bg-amber-500"
+              onPointerDown={handleSprintDown}
+              onPointerUp={handleSprintUp}
+              onPointerCancel={handleSprintUp}
+              onLostPointerCapture={handleSprintUp}
+              className="h-12 border border-white/20 bg-[#0b0d12]/82 px-4 text-xs font-semibold text-white touch-none active:bg-amber-500"
             >
               Sprint
             </button>
             <button
               type="button"
-              onPointerDown={() => engineRef.current?.setTouchJump(true)}
-              onPointerUp={() => engineRef.current?.setTouchJump(false)}
-              onPointerLeave={() => engineRef.current?.setTouchJump(false)}
-              onPointerCancel={() => engineRef.current?.setTouchJump(false)}
-              className="h-16 w-20 border border-sky-400/60 bg-sky-500/85 text-sm font-bold text-slate-950 active:bg-sky-400"
+              onPointerDown={handleJumpDown}
+              onPointerUp={handleJumpUp}
+              onPointerCancel={handleJumpUp}
+              onLostPointerCapture={handleJumpUp}
+              className="h-16 w-20 border border-sky-400/60 bg-sky-500/85 text-sm font-bold text-slate-950 touch-none active:bg-sky-400"
             >
               Jump
             </button>

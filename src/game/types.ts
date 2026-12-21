@@ -236,6 +236,16 @@ export interface MinigameOutcome {
 
 export type MultiplayerMode = 'offline' | 'connecting' | 'code' | 'public' | 'bots';
 
+export interface ChatMessage {
+  id: string;
+  senderId: string;
+  senderName: string;
+  color: string;
+  text: string;
+  timestamp: number;
+  system?: boolean;
+}
+
 export interface MultiplayerSnapshot {
   mode: MultiplayerMode;
   room: string;
@@ -275,6 +285,7 @@ export interface HudSnapshot {
   computerFocused: boolean;
   wasmShadersActive: boolean;
   multiplayer: MultiplayerSnapshot;
+  chatMessages: ChatMessage[];
   toast: HudToast | null;
 }
 

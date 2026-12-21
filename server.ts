@@ -28,18 +28,32 @@ interface PlayerState {
   sprinting: boolean;
 }
 
+interface ChatMessage {
+  id: string;
+  senderId: string;
+  senderName: string;
+  color: string;
+  text: string;
+  timestamp: number;
+  system?: boolean;
+}
+
 interface ClientSession {
   ws: WebSocket;
   id: string;
   room: string | null;
+  lastChatAt: number;
   state: PlayerState;
 }
 
 const rooms = new Map<string, Map<string, ClientSession>>();
+const roomChatHistory = new Map<string, ChatMessage[]>();
 const PUBLIC_PREFIX = 'PUBLIC-';
 const PLAYER_COLORS = ['#38bdf8', '#34d399', '#fbbf24', '#f472b6', '#a78bfa', '#fb923c'];
+const MAX_CHAT_HISTORY = 40;
 
 let nextClientId = 1;
+let nextChatId = 1;
 
 function sanitizeCode(raw: unknown): string {
   const s = String(raw ?? '')
@@ -55,6 +69,27 @@ function sanitizeName(raw: unknown, fallbackId: string): string {
     .replace(/[^a-zA-Z0-9 _-]/g, '')
     .slice(0, 14);
   return s || `Player${fallbackId}`;
+}
+
+function sanitizeChatText(raw: unknown): string {
+  return String(raw ?? '')
+    .replace(/[\r\n\t]+/g, ' ')
+    .replace(/[\u0000-\u001f\u007f]/g, '')
+    .trim()
+    .slice(0, 180);
+}
+
+function pushRoomChat(roomCode: string, message: ChatMessage, exceptId?: string): void {
+  let history = roomChatHistory.get(roomCode);
+  if (!history) {
+    history = [];
+    roomChatHistory.set(roomCode, history);
+  }
+  history.push(message);
+  if (history.length > MAX_CHAT_HISTORY) {
+    history.splice(0, history.length - MAX_CHAT_HISTORY);
+  }
+  broadcastToRoom(roomCode, { type: 'chat:message', message }, exceptId);
 }
 
 function findPublicRoom(): string {
@@ -92,6 +127,17 @@ function removeFromRoom(session: ClientSession): void {
     broadcastToRoom(code, { type: 'player:left', id: session.id });
     if (room.size === 0) {
       rooms.delete(code);
+      roomChatHistory.delete(code);
+    } else {
+      pushRoomChat(code, {
+        id: `chat-${nextChatId++}`,
+        senderId: 'system',
+        senderName: 'System',
+        color: '#94a3b8',
+        text: `${session.state.name} left the room`,
+        timestamp: Date.now(),
+        system: true,
+      });
     }
   }
   session.room = null;
@@ -130,6 +176,7 @@ function joinRoom(session: ClientSession, roomCode: string, matchType: 'code' | 
     matchType,
     count: room.size,
     peers,
+    chatHistory: roomChatHistory.get(code) ?? [],
   });
 
   broadcastToRoom(
@@ -138,6 +185,20 @@ function joinRoom(session: ClientSession, roomCode: string, matchType: 'code' | 
       type: 'player:joined',
       player: session.state,
       count: room.size,
+    },
+    session.id
+  );
+
+  pushRoomChat(
+    code,
+    {
+      id: `chat-${nextChatId++}`,
+      senderId: 'system',
+      senderName: 'System',
+      color: '#94a3b8',
+      text: `${session.state.name} joined the room`,
+      timestamp: Date.now(),
+      system: true,
     },
     session.id
   );
@@ -164,6 +225,7 @@ async function start() {
       ws,
       id,
       room: null,
+      lastChatAt: 0,
       state: {
         id,
         name: `Player${id}`,
@@ -213,6 +275,20 @@ async function start() {
             { type: 'player:state', state: session.state },
             session.id
           );
+        } else if (msg.type === 'chat:send' && session.room) {
+          const now = Date.now();
+          if (now - session.lastChatAt < 250) return;
+          const text = sanitizeChatText(msg.text);
+          if (!text) return;
+          session.lastChatAt = now;
+          pushRoomChat(session.room, {
+            id: `chat-${nextChatId++}`,
+            senderId: session.id,
+            senderName: session.state.name,
+            color: session.state.color,
+            text,
+            timestamp: now,
+          });
         } else if (msg.type === 'world:event' && session.room && typeof msg.event === 'string') {
           broadcastToRoom(
             session.room,

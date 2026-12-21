@@ -72,6 +72,7 @@ import {
   type BlockInstanceData,
   type BlockKind,
   type CameraMode,
+  type ChatMessage,
   type CheatSettings,
   type CosmeticSettings,
   type Difficulty,
@@ -332,6 +333,8 @@ export class ObbyEngine {
   private mpSelfName = 'Runner';
   private mpError: string | null = null;
   private mpSendAccum = 0;
+  private chatMessages: ChatMessage[] = [];
+  private chatOpen = false;
   private mpGroup = new THREE.Group();
   private remoteAvatars = new Map<
     string,
@@ -465,6 +468,7 @@ export class ObbyEngine {
   private lastPointerY = 0;
   private pointerLocked = false;
   private activeLookTouchId: number | null = null;
+  private lastTouchTime = 0;
 
   constructor(
     container: HTMLElement,
@@ -543,6 +547,7 @@ export class ObbyEngine {
     this.renderer.domElement.style.display = 'block';
     this.renderer.domElement.style.width = '100%';
     this.renderer.domElement.style.height = '100%';
+    this.renderer.domElement.style.touchAction = 'none';
     this.container.appendChild(this.renderer.domElement);
 
     this.scene = new THREE.Scene();
@@ -1919,6 +1924,35 @@ export class ObbyEngine {
     this.emitHud();
   }
 
+  public setChatOpen(open: boolean): void {
+    this.chatOpen = open;
+    if (open) {
+      this.keys.clear();
+      this.touchMove.x = 0;
+      this.touchMove.z = 0;
+      this.touchJumpHeld = false;
+      this.touchSprint = false;
+      this.activeLookTouchId = null;
+      this.isDraggingLook = false;
+      this.releasePointerLockAndShiftLock();
+      this.emitHud();
+    }
+  }
+
+  public sendChatMessage(rawText: string): boolean {
+    const text = rawText.replace(/[\r\n\t]+/g, ' ').trim().slice(0, 180);
+    if (!text) return false;
+    if (
+      this.ws &&
+      this.ws.readyState === WebSocket.OPEN &&
+      (this.mpMode === 'code' || this.mpMode === 'public')
+    ) {
+      this.ws.send(JSON.stringify({ type: 'chat:send', text }));
+      return true;
+    }
+    return false;
+  }
+
   public setPaused(paused: boolean): void {
     if (this.mode === 'hub') {
       if (paused) this.releasePointerLockAndShiftLock();
@@ -1929,6 +1963,7 @@ export class ObbyEngine {
       this.releasePointerLockAndShiftLock();
     }
     this.keys.clear();
+    this.activeLookTouchId = null;
     this.emitHud();
   }
 
@@ -2118,6 +2153,7 @@ export class ObbyEngine {
       computerFocused: this.computerFocused,
       wasmShadersActive: this.wasmShadersBoot,
       multiplayer: mpSnap,
+      chatMessages: this.chatMessages,
       toast: this.toast,
     });
   }
@@ -2266,15 +2302,16 @@ export class ObbyEngine {
     dom.addEventListener('wheel', this.onWheel, { passive: false });
     window.addEventListener('mousemove', this.onMouseMove);
     window.addEventListener('mouseup', this.onMouseUp);
-    dom.addEventListener('touchstart', this.onTouchStart, { passive: true });
-    dom.addEventListener('touchmove', this.onTouchMove, { passive: true });
-    dom.addEventListener('touchend', this.onTouchEnd, { passive: true });
+    dom.addEventListener('touchstart', this.onTouchStart, { passive: false });
+    dom.addEventListener('touchmove', this.onTouchMove, { passive: false });
+    dom.addEventListener('touchend', this.onTouchEnd, { passive: false });
+    dom.addEventListener('touchcancel', this.onTouchEnd, { passive: false });
     dom.addEventListener('contextmenu', this.onContextMenu);
     dom.addEventListener('webglcontextlost', this.onContextLost, false);
   }
 
   private onWheel = (e: WheelEvent): void => {
-    if (this.mode === 'paused' || this.menuOpen) return;
+    if (this.mode === 'paused' || this.menuOpen || this.chatOpen) return;
     e.preventDefault();
     const nextDist = THREE.MathUtils.clamp(this.cameraDist + e.deltaY * 0.0085, 0.5, 18.0);
     this.cameraDist = nextDist;
@@ -2291,8 +2328,11 @@ export class ObbyEngine {
 
   private onWindowBlur = (): void => {
     this.keys.clear();
+    this.touchMove.x = 0;
+    this.touchMove.z = 0;
     this.touchJumpHeld = false;
     this.touchSprint = false;
+    this.activeLookTouchId = null;
     this.isDraggingLook = false;
     this.rightMouseDown = false;
   };
@@ -2320,7 +2360,7 @@ export class ObbyEngine {
     this.audio.unlock();
     const code = e.code;
 
-    if (this.menuOpen) {
+    if (this.menuOpen || this.chatOpen) {
       return;
     }
 
@@ -2381,7 +2421,8 @@ export class ObbyEngine {
   };
 
   private onMouseDown = (e: MouseEvent): void => {
-    if (this.mode === 'paused' || this.menuOpen) return;
+    if (performance.now() - this.lastTouchTime < 650) return;
+    if (this.mode === 'paused' || this.menuOpen || this.chatOpen) return;
     this.audio.unlock();
     this.lastPointerX = e.clientX;
     this.lastPointerY = e.clientY;
@@ -2432,7 +2473,8 @@ export class ObbyEngine {
   };
 
   private onMouseMove = (e: MouseEvent): void => {
-    if (this.mode === 'paused' || this.menuOpen || this.computerFocused) return;
+    if (performance.now() - this.lastTouchTime < 650) return;
+    if (this.mode === 'paused' || this.menuOpen || this.chatOpen || this.computerFocused) return;
     const sensitivity = this.cameraMode === 'first' ? 0.0026 : 0.0036;
     let dx = 0;
     let dy = 0;
@@ -2466,6 +2508,7 @@ export class ObbyEngine {
   };
 
   private onMouseUp = (e: MouseEvent): void => {
+    if (performance.now() - this.lastTouchTime < 650) return;
     if (e.button === 2 && this.rightMouseDown) {
       const heldMs = performance.now() - this.rightDownTime;
       const wasTap = heldMs < 240 && this.rightDownMoved < 8;
@@ -2495,10 +2538,37 @@ export class ObbyEngine {
   };
 
   private onTouchStart = (e: TouchEvent): void => {
-    if (this.mode === 'paused') return;
+    this.lastTouchTime = performance.now();
+    if (e.cancelable) e.preventDefault();
+    if (this.mode === 'paused' || this.menuOpen || this.chatOpen) return;
     this.audio.unlock();
-    if (this.activeLookTouchId === null && e.changedTouches.length > 0) {
-      const t = e.changedTouches[0];
+
+    if (e.changedTouches.length === 0) return;
+    const t = e.changedTouches[0];
+
+    if (this.mode === 'hub' && this.computerTerminal) {
+      const rect = this.renderer.domElement.getBoundingClientRect();
+      this.screenNdc.set(
+        ((t.clientX - rect.left) / rect.width) * 2 - 1,
+        -((t.clientY - rect.top) / rect.height) * 2 + 1
+      );
+      this.screenRaycaster.setFromCamera(this.screenNdc, this.camera);
+      const hits = this.screenRaycaster.intersectObject(this.computerTerminal.screenMesh, false);
+      if (hits.length > 0 && hits[0].uv) {
+        if (!this.computerFocused) {
+          this.focusComputer();
+        } else {
+          this.computerTerminal.handleClickUV(hits[0].uv);
+          this.audio.playStep('stone');
+        }
+        return;
+      }
+      if (this.computerFocused) return;
+    }
+
+    if (this.computerFocused) return;
+
+    if (this.activeLookTouchId === null) {
       this.activeLookTouchId = t.identifier;
       this.lastPointerX = t.clientX;
       this.lastPointerY = t.clientY;
@@ -2506,7 +2576,18 @@ export class ObbyEngine {
   };
 
   private onTouchMove = (e: TouchEvent): void => {
-    if (this.mode === 'paused' || this.activeLookTouchId === null) return;
+    this.lastTouchTime = performance.now();
+    if (e.cancelable) e.preventDefault();
+    if (
+      this.mode === 'paused' ||
+      this.menuOpen ||
+      this.chatOpen ||
+      this.computerFocused ||
+      this.activeLookTouchId === null
+    ) {
+      return;
+    }
+    const sensitivity = this.cameraMode === 'first' ? 0.0046 : 0.0052;
     for (let i = 0; i < e.changedTouches.length; i++) {
       const t = e.changedTouches[i];
       if (t.identifier === this.activeLookTouchId) {
@@ -2514,13 +2595,22 @@ export class ObbyEngine {
         const dy = t.clientY - this.lastPointerY;
         this.lastPointerX = t.clientX;
         this.lastPointerY = t.clientY;
-        this.yaw -= dx * 0.005;
-        this.pitch = THREE.MathUtils.clamp(this.pitch - dy * 0.004, -1.0, 0.35);
+        if (Math.abs(dx) < 160 && Math.abs(dy) < 160) {
+          this.lastUserOrbitTime = this.elapsed;
+          this.yaw -= dx * sensitivity;
+          this.pitch = THREE.MathUtils.clamp(
+            this.pitch - dy * (sensitivity * 0.85),
+            this.cameraMode === 'first' ? -1.32 : -1.15,
+            this.cameraMode === 'first' ? 1.25 : 0.72
+          );
+        }
       }
     }
   };
 
   private onTouchEnd = (e: TouchEvent): void => {
+    this.lastTouchTime = performance.now();
+    if (e.cancelable) e.preventDefault();
     for (let i = 0; i < e.changedTouches.length; i++) {
       if (e.changedTouches[i].identifier === this.activeLookTouchId) {
         this.activeLookTouchId = null;
@@ -3692,6 +3782,7 @@ export class ObbyEngine {
       !this.isDraggingLook &&
       !this.rightMouseDown &&
       !this.shiftLockToggled &&
+      this.activeLookTouchId === null &&
       this.elapsed - this.lastUserOrbitTime > 1.2
     ) {
       const moveAngle = Math.atan2(-this.vel.x, -this.vel.z);
@@ -4128,6 +4219,7 @@ export class ObbyEngine {
       this.ws = null;
     }
     this.clearRemoteAvatars();
+    this.chatMessages = [];
     this.mpMode = 'offline';
     this.mpRoom = '';
     this.mpError = null;
@@ -4176,6 +4268,9 @@ export class ObbyEngine {
             this.mpMode = msg.matchType === 'public' ? 'public' : 'code';
             this.mpError = null;
             this.clearRemoteAvatars();
+            this.chatMessages = Array.isArray(msg.chatHistory)
+              ? (msg.chatHistory as ChatMessage[]).slice(-40)
+              : [];
             if (Array.isArray(msg.peers)) {
               for (const peer of msg.peers) {
                 this.upsertRemotePeer(peer);
@@ -4183,6 +4278,16 @@ export class ObbyEngine {
             }
             this.showToast(`Joined ${this.mpRoom}`, `${1 + this.remoteAvatars.size} player(s) online`);
             this.emitHud();
+          } else if (msg.type === 'chat:message' && msg.message) {
+            const incoming = msg.message as ChatMessage;
+            if (
+              typeof incoming.id === 'string' &&
+              typeof incoming.text === 'string' &&
+              !this.chatMessages.some((m) => m.id === incoming.id)
+            ) {
+              this.chatMessages = [...this.chatMessages.slice(-49), incoming];
+              this.emitHud();
+            }
           } else if (msg.type === 'player:joined' && msg.player) {
             this.upsertRemotePeer(msg.player);
             this.showToast(`${msg.player.name} joined`, `Room ${this.mpRoom}`);
@@ -4736,6 +4841,7 @@ export class ObbyEngine {
       dom.removeEventListener('touchstart', this.onTouchStart);
       dom.removeEventListener('touchmove', this.onTouchMove);
       dom.removeEventListener('touchend', this.onTouchEnd);
+      dom.removeEventListener('touchcancel', this.onTouchEnd);
       dom.removeEventListener('contextmenu', this.onContextMenu);
       dom.removeEventListener('webglcontextlost', this.onContextLost);
       this.renderer.dispose();
